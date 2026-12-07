@@ -1,0 +1,3 @@
+Capture de mouvement : Carnegie Mellon University Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu/
+Marche 07_01, course 09_01, saut 16_01, salsa ; conversion BVH par B. Hahne (cgspeed), rééchantillonnée à 30 images/s.
+La CMU ne pose aucune restriction d'usage. Copié depuis le projet Craft Anything (dossier app/public/motions).

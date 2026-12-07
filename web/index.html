@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoRig Étudiant</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='3' r='2' fill='%23f5c518'/><path d='M8 5v5M3 7h10M8 10l-3 5M8 10l3 5' stroke='%23f5c518' stroke-width='1.6'/></svg>">
+<style>
+:root{--bg:#14161a;--panel:#1d2026;--line:#2c3038;--txt:#e8eaee;--mut:#9aa1ad;--acc:#f5c518;--ok:#3ecf8e;--err:#ff6b6b}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,sans-serif}
+#app{display:flex;height:100%}
+#side{width:300px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:16px;overflow:auto}
+#side h1{font-size:18px;margin:0 0 4px}#side .sub{color:var(--mut);font-size:12px;margin-bottom:14px}
+.step{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:10px;opacity:.45;pointer-events:none}
+.step.on{opacity:1;pointer-events:auto}
+.step h2{font-size:13px;margin:0 0 8px;color:var(--acc)}
+button,.btn{background:#2a2e36;color:var(--txt);border:1px solid #3a3f49;border-radius:6px;padding:6px 10px;cursor:pointer;font:inherit;margin:2px 2px 2px 0}
+button:hover{border-color:var(--acc)}button.main{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+label.row{display:flex;align-items:center;gap:8px;margin:4px 0;color:var(--mut);font-size:12px}
+input[type=range]{flex:1}
+#status{font-size:12px;color:var(--mut);min-height:18px;margin-top:6px}
+#status.err{color:var(--err)}#status.ok{color:var(--ok)}
+#view{position:relative;flex:1;min-width:0}
+#view canvas{display:block;width:100%;height:100%}
+#drop{position:absolute;inset:16px;border:2px dashed #3a3f49;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--mut);pointer-events:none;text-align:center}
+.mk{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid #111;cursor:grab;touch-action:none;z-index:5}
+.mk span{position:absolute;left:20px;top:-2px;font-size:11px;white-space:nowrap;background:#000a;padding:0 4px;border-radius:3px;pointer-events:none}
+.mk.c{background:#4fc3f7}.mk.l{background:#f5c518}.mk.r{background:#ff8a65}
+@media (max-width:720px){#app{flex-direction:column}#side{width:auto;height:45%;border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="app">
+ <aside id="side">
+  <h1>AutoRig Étudiant</h1>
+  <div class="sub">Rigging automatique gratuit. Tout se calcule dans ton navigateur : ton fichier ne quitte pas ton ordinateur.</div>
+  <div class="step on" id="s1"><h2>1. Charger un personnage</h2>
+   <input type="file" id="file" accept=".glb,.gltf,.fbx,.obj"><br>
+   <button id="demo">Personnage de test (WrapBody)</button></div>
+  <div class="step" id="s2"><h2>2. Orienter (de face, debout)</h2>
+   <button data-rot="y">↻ Tourner 90°</button><button data-rot="x">⤒ Redresser</button><button data-rot="z">⟲ Basculer</button></div>
+  <div class="step" id="s3"><h2>3. Placer les 14 marqueurs</h2>
+   <button id="goMarkers">Vue de face + marqueurs</button>
+   <label class="row"><input type="checkbox" id="sym" checked> Symétrie gauche/droite</label></div>
+  <div class="step" id="s4"><h2>4. Rigger</h2><button class="main" id="rig">Lancer l'auto-rig</button></div>
+  <div class="step" id="s5"><h2>5. Tester la déformation</h2>
+   <label class="row">Bras <input type="range" id="pArm" min="-80" max="80" value="0"></label>
+   <label class="row">Coudes <input type="range" id="pElbow" min="0" max="120" value="0"></label>
+   <label class="row">Genoux <input type="range" id="pKnee" min="0" max="110" value="0"></label>
+   <label class="row">Tête <input type="range" id="pHead" min="-60" max="60" value="0"></label>
+   <label class="row">Animation <select id="anim"><option value="">Aucune (curseurs)</option><option value="mx:walk">Marche Mixamo (la même que WrapBody)</option><option value="mx:file" disabled id="optFile">Animation Mixamo chargée</option><option value="cap:walking">Marche (capture réelle CMU)</option><option value="cap:running">Course (capture réelle CMU)</option><option value="cap:jumping">Saut (capture réelle CMU)</option><option value="hand">Mains : gestes</option><option value="fist">Poings</option></select></label>
+   <label class="row">Animation Mixamo <input type="file" id="clipFile" accept=".fbx" style="width:150px"></label>
+   <label class="row">Vitesse <input type="range" id="speed" min="0.1" max="1.5" step="0.05" value="1"></label>
+   <div id="animName" style="color:var(--acc);font-size:12px;min-height:16px"></div>
+   <label class="row"><input type="checkbox" id="showSk" checked> Voir le squelette</label></div>
+  <div class="step" id="s6"><h2>6. Télécharger</h2><button class="main" id="export">Télécharger .glb</button><button class="main" id="exportFbx">Télécharger .fbx</button>
+   <div class="sub" style="margin:6px 0 0">Os nommés comme Mixamo (mixamorig:*). Taille normalisée à 1,80 m. FBX en centimètres, comme Mixamo.</div></div>
+  <div id="status"></div>
+ </aside>
+ <main id="view"><div id="drop">Dépose un fichier .glb .fbx .obj<br>ou essaie le mannequin de test</div></main>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { autoMarkers, placeSkeleton, shouldersFromSilhouette, detectFingers, heatWeights, PARENT, SEG } from './rig_v1.js';
+import { makeAnimator } from './anim_test.js';
+import { loadMixamoClip } from './mixamo_clip.js';
+import { exportFBX } from './fbx_export.js';
+import { parseBVH, makeBVHDriver } from './bvh_clip.js';
+const RULES = await (await fetch('./rig_rules.json')).json();
+
+const $ = id => document.getElementById(id);
+const view = $('view'), statusEl = $('status');
+const H = 1.8; // hauteur normalisée
+const P = 'mixamorig:';
+
+function status(msg, cls=''){ statusEl.textContent = msg; statusEl.className = cls; }
+function enable(n){ for(let i=1;i<=6;i++) $('s'+i).classList.toggle('on', i<=n); }
+
+// ---------- scène ----------
+const renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x14161a);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x333344, 2.2));
+const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(2,4,3); scene.add(dl);
+const grid = new THREE.GridHelper(4, 20, 0x3a3f49, 0x262a31); scene.add(grid);
+const persp = new THREE.PerspectiveCamera(40, 1, 0.01, 100); persp.position.set(1.6,1.4,3.6);
+const ortho = new THREE.OrthographicCamera(-1,1,1,-1,0.01,100); ortho.position.set(0,H/2,10);
+const controls = new OrbitControls(persp, renderer.domElement); controls.target.set(0,0.9,0);
+let cam = persp;
+
+const S = { meshes:[], group:null, markers:null, rig:null, mode:'view' };
+window.APP = S;
+
+function resize(){
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w,h,false); persp.aspect = w/h; persp.updateProjectionMatrix(); frameOrtho(); placeMarkerEls();
+}
+addEventListener('resize', resize);
+
+// ---------- chargement ----------
+function ingest(root){
+  clearAll();
+  root.updateMatrixWorld(true);
+  const geos = [];
+  root.traverse(o=>{
+    if(!o.isMesh) return;
+    let g = o.geometry.clone();
+    for(const k of ['skinIndex','skinWeight']) g.deleteAttribute(k);
+    g.morphAttributes = {};
+    g.applyMatrix4(o.matrixWorld);
+    if(!g.attributes.normal) g.computeVertexNormals();
+    const src = Array.isArray(o.material) ? o.material[0] : o.material;
+    const mat = new THREE.MeshStandardMaterial({color: src?.color ?? 0xcccccc, map: src?.map ?? null, side: THREE.DoubleSide, roughness:.8});
+    geos.push({g, mat});
+  });
+  if(!geos.length){ status("Aucun maillage trouvé dans ce fichier.", 'err'); return; }
+  S.group = new THREE.Group(); scene.add(S.group);
+  for(const {g,mat} of geos){ const m = new THREE.Mesh(g, mat); S.meshes.push(m); S.group.add(m); }
+  normalize();
+  $('drop').style.display='none';
+  enable(3); status(`Chargé : ${S.meshes.length} maillage(s), ${countVerts()} sommets. Vérifie qu'il est de face et debout.`, 'ok');
+}
+function countVerts(){ return S.meshes.reduce((n,m)=>n+m.geometry.attributes.position.count,0); }
+function clearAll(){
+  if(S.group){ scene.remove(S.group); }
+  if(S.rig){ scene.remove(S.rig.helper); }
+  S.meshes=[]; S.group=null; S.rig=null; S.markers=null; S.weld=null; setMode('view');
+}
+function bbox(){ const b = new THREE.Box3(); for(const m of S.meshes){ m.geometry.computeBoundingBox(); b.union(m.geometry.boundingBox);} return b; }
+function normalize(){
+  let b = bbox(); const size = b.getSize(new THREE.Vector3());
+  const s = H/size.y; const c = b.getCenter(new THREE.Vector3());
+  const M = new THREE.Matrix4().makeScale(s,s,s).multiply(new THREE.Matrix4().makeTranslation(-c.x, -b.min.y, -c.z));
+  for(const m of S.meshes) m.geometry.applyMatrix4(M);
+  S.markers = null; S.weld = null; frameOrtho();
+}
+function rotate(axis){
+  const R = new THREE.Matrix4();
+  if(axis==='y') R.makeRotationY(Math.PI/2); else if(axis==='x') R.makeRotationX(-Math.PI/2); else R.makeRotationZ(Math.PI/2);
+  for(const m of S.meshes) m.geometry.applyMatrix4(R);
+  normalize(); if(S.mode==='markers'){ defaultMarkers(); placeMarkerEls(); }
+}
+document.querySelectorAll('[data-rot]').forEach(b=>b.onclick=()=>{ if(S.rig) return status("Recharge le personnage pour le réorienter.",'err'); rotate(b.dataset.rot); });
+
+async function loadFile(file){
+  status('Chargement…');
+  const ext = file.name.split('.').pop().toLowerCase(); const url = URL.createObjectURL(file);
+  try{
+    let root;
+    if(ext==='glb'||ext==='gltf') root = (await new GLTFLoader().loadAsync(url)).scene;
+    else if(ext==='fbx') root = await new FBXLoader().loadAsync(url);
+    else if(ext==='obj') root = await new OBJLoader().loadAsync(url);
+    else throw new Error('format non géré : '+ext);
+    ingest(root);
+  }catch(e){ status('Erreur de chargement : '+e.message,'err'); }
+  finally{ URL.revokeObjectURL(url); }
+}
+$('file').onchange = e => e.target.files[0] && loadFile(e.target.files[0]);
+view.addEventListener('dragover', e=>e.preventDefault());
+view.addEventListener('drop', e=>{ e.preventDefault(); const f=e.dataTransfer.files[0]; if(f) loadFile(f); });
+
+// personnage de test : WrapBody, le basemesh de référence (même maillage que la page de comparaison avec Mixamo)
+async function demoCharacter(){
+  status('Chargement de WrapBody…');
+  try{ ingest(await new OBJLoader().loadAsync('../tests/mixamo/wrap.obj')); }
+  catch(e){ status('WrapBody introuvable : '+e.message,'err'); }
+}
+$('demo').onclick = demoCharacter;
+
+// ---------- vue de face + marqueurs ----------
+const MK = [
+  ['chin','Menton','c'],['groin','Entrejambe','c'],
+  ['larm','Poignet G','l'],['rarm','Poignet D','r'],
+  ['lelbow','Coude G','l'],['relbow','Coude D','r'],
+  ['lknee','Genou G','l'],['rknee','Genou D','r'],
+  ['lshoulder','Épaule G','l'],['rshoulder','Épaule D','r'],
+  ['lhip','Hanche G','l'],['rhip','Hanche D','r'],
+  ['lankle','Cheville G','l'],['rankle','Cheville D','r'] ];
+const PARTNER = {larm:'rarm',rarm:'larm',lelbow:'relbow',relbow:'lelbow',lknee:'rknee',rknee:'lknee',
+  lshoulder:'rshoulder',rshoulder:'lshoulder',lhip:'rhip',rhip:'lhip',lankle:'rankle',rankle:'lankle'};
+const mkEls = {};
+for(const [k,label,cls] of MK){
+  const d = document.createElement('div'); d.className='mk '+cls; d.innerHTML=`<span>${label}</span>`; d.style.display='none';
+  d.dataset.k = k; view.appendChild(d); mkEls[k]=d;
+  d.addEventListener('pointerdown', e=>{ d.setPointerCapture(e.pointerId); d.dragging=true; });
+  d.addEventListener('pointerup', e=>{ d.dragging=false; });
+  d.addEventListener('pointermove', e=>{
+    if(!d.dragging) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    const v = new THREE.Vector3(((e.clientX-r.left)/r.width)*2-1, -((e.clientY-r.top)/r.height)*2+1, 0).unproject(ortho);
+    S.markers[k] = {x:v.x, y:v.y};
+    if($('sym').checked){
+      if(PARTNER[k]) S.markers[PARTNER[k]] = {x:-v.x, y:v.y};
+      else S.markers[k].x = 0;
+    }
+    placeMarkerEls();
+  });
+}
+function frameOrtho(){
+  const w = view.clientWidth||1, h = view.clientHeight||1, a = w/h;
+  let halfW = 0.5; if(S.meshes.length){ const b=bbox(); halfW = Math.max(-b.min.x, b.max.x); }
+  const half = Math.max(H*0.56, halfW*1.1/a);
+  Object.assign(ortho,{left:-half*a,right:half*a,top:half,bottom:-half}); ortho.position.set(0,H/2,10); ortho.lookAt(0,H/2,0); ortho.updateProjectionMatrix();
+}
+// marqueurs proposés automatiquement (V1, silhouette) ; l'utilisateur les corrige ensuite à la souris
+const MK2V1 = { chin:'chin', groin:'groin', larm:'LeftWrist', rarm:'RightWrist', lelbow:'LeftElbow', relbow:'RightElbow', lknee:'LeftKnee', rknee:'RightKnee',
+  lshoulder:'LeftShoulder', rshoulder:'RightShoulder', lhip:'LeftHip', rhip:'RightHip', lankle:'LeftAnkle', rankle:'RightAnkle' };
+function defaultMarkers(){
+  const { V, F } = welded(), m = autoMarkers(V, F, RULES);
+  // épaules, hanches, chevilles proposées depuis le squelette automatique
+  const J = placeSkeleton(V, F, m, RULES); shouldersFromSilhouette(V, F, m, J, RULES);
+  for(const s of ['Left','Right']){ m[s+'Shoulder'] = J[s+'Arm']; m[s+'Hip'] = J[s+'UpLeg']; m[s+'Ankle'] = J[s+'Foot']; }
+  S.markers = {}; for(const k in MK2V1){ const p = m[MK2V1[k]]; S.markers[k] = {x:p[0], y:p[1]}; }
+}
+function placeMarkerEls(){
+  const show = S.mode==='markers' && S.markers;
+  for(const k in mkEls){
+    const d = mkEls[k]; d.style.display = show?'block':'none'; if(!show) continue;
+    const v = new THREE.Vector3(S.markers[k].x, S.markers[k].y, 0).project(ortho);
+    d.style.left = ((v.x+1)/2*view.clientWidth)+'px'; d.style.top = ((1-v.y)/2*view.clientHeight)+'px';
+  }
+}
+function setMode(m){
+  S.mode = m; cam = m==='markers' ? ortho : persp; controls.enabled = m!=='markers'; grid.visible = m!=='markers';
+  if(m==='markers'){ frameOrtho(); if(!S.markers) defaultMarkers(); }
+  placeMarkerEls();
+}
+$('goMarkers').onclick = ()=>{ setMode('markers'); enable(4); status("Glisse chaque marqueur sur l'articulation (vue de face)."); };
+
+// ---------- calcul des articulations ----------
+const ray = new THREE.Raycaster();
+function midZ(x,y){
+  ray.set(new THREE.Vector3(x,y,50), new THREE.Vector3(0,0,-1));
+  const hits = ray.intersectObjects(S.meshes,false);
+  if(!hits.length) return null;
+  // entrée et sortie extrêmes : robuste aux couches internes (vêtements, pièces qui se chevauchent)
+  return (hits[0].point.z + hits[hits.length-1].point.z)/2;
+}
+// tous les maillages en un seul, sommets soudés par position (la V1 travaille sur une surface)
+function welded(){
+  if(S.weld) return S.weld;
+  const key = new Map(), pos = [], tri = [], maps = [];
+  for(const m of S.meshes){
+    const a = m.geometry.attributes.position, idx = m.geometry.index ? m.geometry.index.array : null, map = new Int32Array(a.count);
+    for(let i=0;i<a.count;i++){ const x=a.getX(i), y=a.getY(i), z=a.getZ(i), k=Math.round(x*1e4)+'_'+Math.round(y*1e4)+'_'+Math.round(z*1e4);
+      let id = key.get(k); if(id===undefined){ id = pos.length/3; key.set(k,id); pos.push(x,y,z); } map[i] = id; }
+    const nt = idx ? idx.length : a.count; for(let t=0;t<nt;t++) tri.push(map[idx ? idx[t] : t]);
+    maps.push(map);
+  }
+  return S.weld = { V: Float64Array.from(pos), F: Uint32Array.from(tri), maps };
+}
+// marqueurs de l'utilisateur -> squelette V1 (règles mesurées sur des rigs Mixamo) + doigts détectés
+function computeJoints(){
+  const m = S.markers, miss = [];
+  for(const k in m) if(midZ(m[k].x,m[k].y)===null) miss.push(k);
+  if(miss.length) throw new Error('Marqueur hors du personnage : '+miss.map(k=>MK.find(x=>x[0]===k)[1]).join(', '));
+  const { V, F } = welded(), mk = {};
+  for(const k in MK2V1) mk[MK2V1[k]] = [m[k].x, m[k].y];
+  const J = placeSkeleton(V, F, mk, RULES);
+  for(const s of ['Left','Right']) Object.assign(J, detectFingers(V, F, J, RULES, s));
+  return J;
+}
+function allVerts(){ const out=[]; for(const m of S.meshes){ const a=m.geometry.attributes.position; for(let i=0;i<a.count;i++) out.push(a.getX(i),a.getY(i),a.getZ(i)); } return out; }
+// poids : diffusion de chaleur sur la surface soudée, puis 4 influences max par sommet de chaque maillage
+function applyWeights(J, names){
+  const { V, F, maps } = welded(), HW = heatWeights(V, F, J, { c: 4, facing: 0.4, groinY: S.markers.groin.y });
+  const nb = HW.names.length, col = HW.names.map(nm => names.indexOf(nm));
+  S.meshes.forEach((m, mi) => {
+    const map = maps[mi], n = map.length, si = new Uint16Array(n*4), sw = new Float32Array(n*4);
+    for(let i=0;i<n;i++){
+      const v = map[i], row = []; for(let j=0;j<nb;j++){ const w = HW.W[v*nb+j]; if(w > 0.01) row.push([w, col[j]]); }
+      row.sort((p,q)=>q[0]-p[0]); const top = row.slice(0,4), s = top.reduce((a,r)=>a+r[0],0)||1;
+      top.forEach((r,j)=>{ si[i*4+j]=r[1]; sw[i*4+j]=r[0]/s; }); if(!top.length) sw[i*4]=1;
+    }
+    m.geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si,4));
+    m.geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw,4));
+  });
+}
+
+// ---------- construction du rig ----------
+function doRig(){
+  status('Calcul du squelette et des poids… (quelques secondes, jusqu\'à 15 s pour 50 000 sommets)');
+  setTimeout(()=>{ try{
+    const t0 = performance.now();
+    const J = computeJoints(); const t1 = performance.now();
+    const names = Object.keys(PARENT).filter(nm => J[nm]); const bones = {};
+    for(const nm of names){ const b = new THREE.Bone(); b.name = P+nm; bones[nm]=b; }
+    for(const nm of names){
+      const par = PARENT[nm], b = bones[nm];
+      if(par){ bones[par].add(b); b.position.set(J[nm][0]-J[par][0], J[nm][1]-J[par][1], J[nm][2]-J[par][2]); } else b.position.set(...J[nm]);
+    }
+    const root = bones.Hips, group = new THREE.Group(); group.name='Character'; group.add(root);
+    group.updateMatrixWorld(true);
+    const list = names.map(nm=>bones[nm]); const skeleton = new THREE.Skeleton(list);
+    const skinned = []; applyWeights(J, names); const t2 = performance.now();
+    for(const m of S.meshes){
+      const g = m.geometry;
+      const sm = new THREE.SkinnedMesh(g, m.material); sm.name='Body'; group.add(sm); sm.bind(skeleton); skinned.push(sm);
+    }
+    scene.remove(S.group); S.group = group; scene.add(group);
+    const helper = new THREE.SkeletonHelper(root); helper.visible = $('showSk').checked; scene.add(helper);
+    S.anim = makeAnimator(J); S.hipsRest = bones.Hips.position.clone(); S.capDrv = {};
+    S.rig = { names, bones, skeleton, skinned, helper, J: Object.fromEntries(names.map(nm=>[nm, new THREE.Vector3(...J[nm])])), rest: Object.fromEntries(names.map(nm=>[nm,bones[nm].quaternion.clone()])) };
+    setMode('view'); enable(6);
+    status(`Rig OK : ${list.length} os (doigts compris), ${countVerts()} sommets. Squelette ${Math.round(t1-t0)} ms, poids ${((t2-t1)/1000).toFixed(1)} s.`, 'ok');
+  }catch(e){ status(e.message,'err'); } },30);
+}
+$('rig').onclick = doRig;
+// accès pour le banc d'essai (tests/bench.html) ; sans effet pour l'utilisateur
+window.AR = { THREE, GLTFLoader, S, ingest, defaultMarkers, doRig, H, P };
+
+// ---------- pose de test ----------
+const deg = THREE.MathUtils.degToRad;
+function applyPose(tsec){
+  if(!S.rig) return;
+  const b = S.rig.bones; for(const nm in b) b[nm].quaternion.copy(S.rig.rest[nm]);
+  b.Hips.position.copy(S.hipsRest);
+  const an = $('anim').value;
+  if(an.startsWith('mx:')){   // vraie animation Mixamo, transférée os par os
+    const c = S.clips[an]; if(!c){ loadClip(an); return; }
+    c.drive(tsec, b, PARENT, S.hipsRest); $('animName').textContent = c.name || ''; return;
+  }
+  if(an.startsWith('cap:')){   // capture de mouvement réelle (BVH CMU), alignée os par os sur notre squelette
+    const nm = an.slice(4), c = S.bvh[nm]; if(!c){ loadBVH(nm); return; }
+    const d = S.capDrv[nm] || (S.capDrv[nm] = makeBVHDriver(c, S.rig.J, PARENT, SEG));
+    d.drive(tsec, b, S.hipsRest); $('animName').textContent = 'Capture CMU : '+nm; return;
+  }
+  if(an){   // animations de test : rotations dans le repère de repos (os à l'identité) + déplacement du bassin
+    const { R, hips, label } = S.anim(an, tsec); for(const nm in R) if(b[nm]) b[nm].quaternion.copy(R[nm]);
+    b.Hips.position.add(hips); $('animName').textContent = label; return;
+  }
+  $('animName').textContent = '';
+  let arm=+$('pArm').value, elb=+$('pElbow').value, knee=+$('pKnee').value, head=+$('pHead').value;
+  const e = (nm,x,y,z)=>b[nm].quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(deg(x),deg(y),deg(z))));
+  e('LeftArm',0,0,arm); e('RightArm',0,0,-arm);
+  e('LeftForeArm',0,-elb,0); e('RightForeArm',0,elb,0);
+  e('LeftUpLeg',-knee*.6,0,0); e('RightUpLeg',-knee*.6,0,0);
+  e('LeftLeg',knee,0,0); e('RightLeg',knee,0,0);
+  e('Head',0,head,0);
+}
+// animations Mixamo : la marche de WrapBody (fichier local) ou un .fbx choisi par l'utilisateur
+S.clips = {}; let clipLoading = null;
+// en ligne, le fichier Mixamo n'est pas publié (conditions Mixamo) : l'option disparaît, l'import d'un .fbx reste possible
+fetch('../tests/mixamo/walking.fbx', { method: 'HEAD' }).then(r => { if(!r.ok) document.querySelector('#anim option[value="mx:walk"]')?.remove(); }).catch(()=>document.querySelector('#anim option[value="mx:walk"]')?.remove());
+function loadClip(key){
+  if(clipLoading || key !== 'mx:walk') return;
+  status('Chargement de la marche Mixamo…');
+  clipLoading = loadMixamoClip('../tests/mixamo/walking.fbx').then(c=>{ S.clips[key] = c; status('Marche Mixamo chargée.','ok'); })
+    .catch(e=>{ status('Marche Mixamo introuvable : '+e.message,'err'); $('anim').value=''; }).finally(()=>clipLoading=null);
+}
+// captures de mouvement CMU (web/motions/*.bvh, libres de droits)
+S.bvh = {}; let bvhLoading = null;
+function loadBVH(nm){
+  if(bvhLoading) return;
+  status('Chargement de la capture '+nm+'…');
+  bvhLoading = fetch('./motions/'+nm+'.bvh').then(r=>{ if(!r.ok) throw new Error(r.status); return r.text(); })
+    .then(t=>{ S.bvh[nm] = parseBVH(t, nm); status('Capture '+nm+' chargée.','ok'); })
+    .catch(e=>{ status('Capture '+nm+' introuvable : '+e.message,'err'); $('anim').value=''; }).finally(()=>bvhLoading=null);
+}
+$('clipFile').onchange = async e => { const f = e.target.files[0]; if(!f) return; const url = URL.createObjectURL(f);
+  try{ S.clips['mx:file'] = await loadMixamoClip(url); $('optFile').disabled = false; $('optFile').textContent = 'Mixamo : '+f.name; $('anim').value = 'mx:file'; status('Animation chargée : '+f.name,'ok'); }
+  catch(err){ status('Animation illisible : '+err.message,'err'); } finally{ URL.revokeObjectURL(url); } };
+$('showSk').onchange = ()=>{ if(S.rig) S.rig.helper.visible = $('showSk').checked; };
+
+// ---------- export ----------
+$('export').onclick = ()=>{
+  if(!S.rig) return;
+  for(const id of ['pArm','pElbow','pKnee','pHead']) $(id).value = 0; $('anim').value=''; applyPose(0);
+  S.rig.helper.visible=false;
+  new GLTFExporter().parse(S.group, buf=>{
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf],{type:'model/gltf-binary'}));
+    a.download = 'personnage_rig.glb'; a.click(); S.lastExportBytes = buf.byteLength;
+    status(`Exporté : ${(buf.byteLength/1024).toFixed(0)} Ko.`, 'ok'); S.rig.helper.visible=$('showSk').checked;
+  }, err=>status('Export impossible : '+err.message,'err'), {binary:true});
+};
+
+$('exportFbx').onclick = ()=>{
+  if(!S.rig) return;
+  for(const id of ['pArm','pElbow','pKnee','pHead']) $(id).value = 0; $('anim').value=''; applyPose(0);
+  try{
+    const names = S.rig.names, bones = names.map(nm => ({ name: P+nm, parent: PARENT[nm] ? names.indexOf(PARENT[nm]) : -1, pos: S.rig.J[nm].toArray() }));
+    const buf = exportFBX(S.rig.skinned.map((m,k) => ({ name: S.meshes.length > 1 ? 'Body'+(k+1) : 'Body', geometry: m.geometry })), bones);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf],{type:'application/octet-stream'}));
+    a.download = 'personnage_rig.fbx'; a.click(); S.lastExportBytes = buf.byteLength;
+    status(`Exporté : ${(buf.byteLength/1024).toFixed(0)} Ko (FBX).`, 'ok');
+  }catch(e){ status('Export FBX impossible : '+e.message,'err'); }
+};
+
+// ---------- boucle ----------
+const clock = new THREE.Clock();
+let tAnim = 0;
+renderer.setAnimationLoop(()=>{ tAnim += clock.getDelta() * +$('speed').value; applyPose(tAnim); if(cam===persp) controls.update(); renderer.render(scene, cam); });
+resize();
+</script>
+</body>
+</html>
